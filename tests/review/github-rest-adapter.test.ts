@@ -324,7 +324,74 @@ describe("GitHubRestAdapter", () => {
       adapter(fetcher).listPullRequestLabels("rise/campus-web", 21),
     ).resolves.toEqual(["factory-review:valid", "frontend"]);
   });
+
+  test("reads a pull request's draft and base history from GraphQL", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse(
+        historyResponse(false, [
+          { __typename: "ReadyForReviewEvent", createdAt: "2026-11-19T17:52:28Z" },
+          { __typename: "ConvertToDraftEvent", createdAt: "2026-11-20T09:00:00Z" },
+          {
+            __typename: "BaseRefChangedEvent",
+            createdAt: "2026-11-21T09:00:00Z",
+            previousRefName: "main",
+          },
+          {
+            __typename: "AutomaticBaseChangeSucceededEvent",
+            createdAt: "2026-11-28T18:05:13Z",
+            oldBase: "feat/chat-panel",
+          },
+        ]),
+      ),
+    );
+
+    await expect(
+      adapter(fetcher).getPullRequestHistory("rise/campus-web", 140),
+    ).resolves.toEqual({
+      draft: false,
+      baseRef: "dev",
+      draftChanges: [
+        { at: "2026-11-19T17:52:28Z", from: true },
+        { at: "2026-11-20T09:00:00Z", from: false },
+      ],
+      baseChanges: [
+        { at: "2026-11-21T09:00:00Z", from: "main" },
+        { at: "2026-11-28T18:05:13Z", from: "feat/chat-panel" },
+      ],
+    });
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(String(url)).toBe("https://api.github.com/graphql");
+    expect(JSON.parse(String(init?.body)).variables).toEqual({
+      owner: "rise",
+      name: "campus-web",
+      number: 140,
+    });
+  });
+
+  test("refuses to judge a pull request on a truncated history", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(historyResponse(true, [])));
+
+    await expect(
+      adapter(fetcher).getPullRequestHistory("rise/campus-web", 140),
+    ).rejects.toThrow("rise/campus-web#140 has more than 100 draft and base changes");
+  });
 });
+
+function historyResponse(hasNextPage: boolean, nodes: unknown[]): unknown {
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          isDraft: false,
+          baseRefName: "dev",
+          timelineItems: { pageInfo: { hasNextPage }, nodes },
+        },
+      },
+    },
+  };
+}
 
 function jsonResponse(value: unknown, link?: string): Response {
   return new Response(JSON.stringify(value), {

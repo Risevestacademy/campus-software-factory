@@ -7,14 +7,22 @@ import {
   type CanaryReport,
 } from "./canary-evaluator.ts";
 import type {
+  FieldChange,
   GitHubRestAdapter,
   SuccessfulPullRequestRun,
 } from "./github-rest-adapter.ts";
-import type { CanaryCriteria, RepositoryReviewPolicy } from "./provider-policy.ts";
+import {
+  targetsBranch,
+  type CanaryCriteria,
+  type RepositoryReviewPolicy,
+} from "./provider-policy.ts";
 
 export type CanaryGitHub = Pick<
   GitHubRestAdapter,
-  "listSuccessfulPullRequestRuns" | "listFactoryCheckRuns" | "listPullRequestLabels"
+  | "listSuccessfulPullRequestRuns"
+  | "listFactoryCheckRuns"
+  | "listPullRequestLabels"
+  | "getPullRequestHistory"
 >;
 
 export interface ActiveCanary {
@@ -75,29 +83,69 @@ export async function collectCanaryRecords(
     canary.review.ciWorkflowName,
     canary.startsAt,
   );
-  return Promise.all(
-    earliestRunPerHead(runs, canary.githubRepository).map(
-      async (run): Promise<CanaryRecord> => {
-        const pullRequestNumber = run.pullRequestNumbers[0] ?? 0;
-        const [checks, labels] = await Promise.all([
-          github.listFactoryCheckRuns(canary.githubRepository, run.headSha),
-          github.listPullRequestLabels(canary.githubRepository, pullRequestNumber),
-        ]);
-        return {
-          pullRequestNumber,
-          headSha: run.headSha,
-          ciCompletedAt: run.completedAt,
-          checks: checks.flatMap((check) => {
-            const parsed = parseExternalId(check.externalId);
-            return check.status === "completed" && parsed !== null
-              ? [{ outcome: parsed.outcome, completedAt: check.completedAt }]
-              : [];
-          }),
-          labels,
-        };
-      },
+  const records = await Promise.all(
+    earliestRunPerHead(runs, canary.githubRepository).map((run) =>
+      recordOf(github, canary, run),
     ),
   );
+  return records.filter((record) => record !== null);
+}
+
+async function recordOf(
+  github: CanaryGitHub,
+  canary: ActiveCanary,
+  run: SuccessfulPullRequestRun,
+): Promise<CanaryRecord | null> {
+  const pullRequestNumber = run.pullRequestNumbers[0] ?? 0;
+  const [factoryChecks, labels] = await Promise.all([
+    github.listFactoryCheckRuns(canary.githubRepository, run.headSha),
+    github.listPullRequestLabels(canary.githubRepository, pullRequestNumber),
+  ]);
+  const checks = factoryChecks.flatMap((check) => {
+    const parsed = parseExternalId(check.externalId);
+    return check.status === "completed" && parsed !== null
+      ? [{ outcome: parsed.outcome, completedAt: check.completedAt }]
+      : [];
+  });
+  if (
+    checks.length === 0 &&
+    !(await reviewWouldHaveRun(github, canary, pullRequestNumber, run.completedAt))
+  ) {
+    return null;
+  }
+  return {
+    pullRequestNumber,
+    headSha: run.headSha,
+    ciCompletedAt: run.completedAt,
+    checks,
+    labels,
+  };
+}
+
+// Review skips drafts and untargeted bases without a check. Judge the pull
+// request as CI saw it: a later toggle or retarget must not re-count the head.
+async function reviewWouldHaveRun(
+  github: CanaryGitHub,
+  canary: ActiveCanary,
+  pullRequestNumber: number,
+  time: string,
+): Promise<boolean> {
+  const history = await github.getPullRequestHistory(
+    canary.githubRepository,
+    pullRequestNumber,
+  );
+  return (
+    !valueAt(history.draft, history.draftChanges, time) &&
+    targetsBranch(canary.review, valueAt(history.baseRef, history.baseChanges, time))
+  );
+}
+
+// A field held, at `time`, the value its first later change moved away from.
+function valueAt<T>(current: T, changes: readonly FieldChange<T>[], time: string): T {
+  const next = changes
+    .filter((change) => change.at > time)
+    .sort((left, right) => left.at.localeCompare(right.at))[0];
+  return next === undefined ? current : next.from;
 }
 
 function earliestRunPerHead(

@@ -16,6 +16,46 @@ export interface SuccessfulPullRequestRun {
   completedAt: string;
 }
 
+export interface FieldChange<T> {
+  at: string;
+  from: T;
+}
+
+export interface PullRequestHistory {
+  draft: boolean;
+  baseRef: string;
+  draftChanges: FieldChange<boolean>[];
+  baseChanges: FieldChange<string>[];
+}
+
+// REST issue events record a base change without its refs; GraphQL keeps them.
+const pullRequestHistoryQuery = `query ($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      isDraft
+      baseRefName
+      timelineItems(
+        first: 100
+        itemTypes: [
+          READY_FOR_REVIEW_EVENT
+          CONVERT_TO_DRAFT_EVENT
+          BASE_REF_CHANGED_EVENT
+          AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT
+        ]
+      ) {
+        pageInfo { hasNextPage }
+        nodes {
+          __typename
+          ... on ReadyForReviewEvent { createdAt }
+          ... on ConvertToDraftEvent { createdAt }
+          ... on BaseRefChangedEvent { createdAt previousRefName }
+          ... on AutomaticBaseChangeSucceededEvent { createdAt oldBase }
+        }
+      }
+    }
+  }
+}`;
+
 interface GitHubRestAdapterOptions {
   apiUrl: string;
   token: string;
@@ -258,6 +298,49 @@ export class GitHubRestAdapter implements GitHubReviewPort {
     );
   }
 
+  async getPullRequestHistory(
+    repository: string,
+    pullRequestNumber: number,
+  ): Promise<PullRequestHistory> {
+    const [owner, name] = repository.split("/");
+    const response = requireObject(
+      await this.request("/graphql", {
+        method: "POST",
+        body: JSON.stringify({
+          query: pullRequestHistoryQuery,
+          variables: { owner, name, number: pullRequestNumber },
+        }),
+      }),
+      "GraphQL response",
+    );
+    if (response.errors !== undefined) {
+      throw new Error(
+        `GitHub GraphQL errors for ${repository}#${pullRequestNumber}: ${JSON.stringify(response.errors)}`,
+      );
+    }
+    const pullRequest = requireObject(
+      requireObject(requireObject(response.data, "GraphQL data").repository, "GraphQL repository")
+        .pullRequest,
+      "GraphQL pull request",
+    );
+    const timeline = requireObject(pullRequest.timelineItems, "pull request timeline");
+    const pageInfo = requireObject(timeline.pageInfo, "pull request timeline page info");
+    if (requireBoolean(pageInfo.hasNextPage, "pull request timeline next page")) {
+      throw new Error(
+        `${repository}#${pullRequestNumber} has more than 100 draft and base changes`,
+      );
+    }
+    const events = requireArray(timeline.nodes, "pull request timeline events").map((value) =>
+      requireObject(value, "pull request timeline event"),
+    );
+    return {
+      draft: requireBoolean(pullRequest.isDraft, "pull request draft state"),
+      baseRef: requireString(pullRequest.baseRefName, "pull request base ref"),
+      draftChanges: events.flatMap(draftChange),
+      baseChanges: events.flatMap(baseChange),
+    };
+  }
+
   async startCheckRun(
     repository: string,
     headSha: string,
@@ -336,6 +419,36 @@ export class GitHubRestAdapter implements GitHubReviewPort {
     }
     return response;
   }
+}
+
+function draftChange(event: Record<string, unknown>): FieldChange<boolean>[] {
+  switch (event.__typename) {
+    case "ReadyForReviewEvent":
+      return [{ at: eventTime(event), from: true }];
+    case "ConvertToDraftEvent":
+      return [{ at: eventTime(event), from: false }];
+    default:
+      return [];
+  }
+}
+
+function baseChange(event: Record<string, unknown>): FieldChange<string>[] {
+  switch (event.__typename) {
+    case "BaseRefChangedEvent":
+      return [
+        { at: eventTime(event), from: requireString(event.previousRefName, "previous base ref") },
+      ];
+    case "AutomaticBaseChangeSucceededEvent":
+      return [
+        { at: eventTime(event), from: requireString(event.oldBase, "previous base ref") },
+      ];
+    default:
+      return [];
+  }
+}
+
+function eventTime(event: Record<string, unknown>): string {
+  return requireString(event.createdAt, "pull request timeline event time");
 }
 
 function completedBody(report: CheckRunReport) {
