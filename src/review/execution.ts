@@ -14,9 +14,10 @@ import {
   type CheckRunReport,
   type ReviewOutcome,
 } from "./check-run.ts";
-import type {
-  RepositoryReviewPolicy,
-  ReviewSizeLimit,
+import {
+  targetsBranch,
+  type RepositoryReviewPolicy,
+  type ReviewSizeLimit,
 } from "./provider-policy.ts";
 
 export interface WorkflowRun {
@@ -244,7 +245,7 @@ export function createFactoryReviewExecution(
       if (pullRequest.headSha !== workflowRun.headSha) {
         return skip("stale-head");
       }
-      if (!review.targetBranches.some((branch) => branch === pullRequest.baseRef)) {
+      if (!targetsBranch(review, pullRequest.baseRef)) {
         return skip("untargeted-branch");
       }
 

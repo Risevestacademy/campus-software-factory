@@ -116,6 +116,10 @@ export function parsePrReviewPolicy(
   return policy;
 }
 
+export function targetsBranch(review: RepositoryReviewPolicy, baseRef: string): boolean {
+  return review.targetBranches.some((branch) => branch === baseRef);
+}
+
 function parseDocument(source: string): unknown {
   try {
     return parseYaml(source) as unknown;
