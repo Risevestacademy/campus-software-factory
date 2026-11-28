@@ -125,4 +125,29 @@ describe("GhApiRepinGitHub", () => {
       new GhApiRepinGitHub(runner).branchExists(repository, branch),
     ).resolves.toBe(false);
   });
+
+  test("lists the factory files changed between two commits", async () => {
+    const runner = vi
+      .fn<GhApiRunner>()
+      .mockResolvedValue('["src/review/prompt.ts","README.md"]\n');
+
+    await expect(
+      new GhApiRepinGitHub(runner).listFactoryChangedFiles(devSha, factorySha),
+    ).resolves.toEqual(["src/review/prompt.ts", "README.md"]);
+    expect(runner).toHaveBeenCalledWith([
+      "api",
+      `repos/${factoryRepository}/compare/${devSha}...${factorySha}`,
+      "--jq",
+      "[.files[].filename]",
+    ]);
+  });
+
+  test("refuses a comparison GitHub truncated at 300 files", async () => {
+    const files = Array.from({ length: 300 }, (_, index) => `docs/${index}.md`);
+    const runner = vi.fn<GhApiRunner>().mockResolvedValue(JSON.stringify(files));
+
+    await expect(
+      new GhApiRepinGitHub(runner).listFactoryChangedFiles(devSha, factorySha),
+    ).rejects.toThrow("hit GitHub's 300-file limit");
+  });
 });
