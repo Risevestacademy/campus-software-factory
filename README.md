@@ -23,6 +23,7 @@ The repository owner runs all commands:
 
 ```bash
 pnpm policy:validate
+pnpm repin:check # which repositories' pins miss review-path changes on factory main
 pnpm repin <repository-id> # uses the current authenticated gh login
 pnpm test
 pnpm typecheck
@@ -152,14 +153,19 @@ required check pending.
 4. Copy the caller template to the product's default branch, pin it to the
    factory commit from step 3, and set its CI workflow name. A pin to a commit
    where the repository is `disabled` skips every review.
-5. After every later factory merge, run `pnpm repin <repository-id>`. The
+5. After a factory merge, run `pnpm repin:check`. It lists, per repository,
+   the files changed since its pin that the review action loads
+   (`.github/actions/factory-pr-review/`, `policies/`, `src/review/`,
+   `src/policy/`, `src/schema/`, `pnpm-lock.yaml`, `tsconfig.json`). For each
+   repository with `needsRepin: true`, run `pnpm repin <repository-id>`. The
    command populates the target repository's `.github/pull_request_template.md`
    from `dev`. Merge the generated pull request into `dev`.
 6. Label every finding-bearing pull request `factory-review:valid` or
    `factory-review:false-positive` for 10 pull requests or 14 days.
 7. Run `pnpm review:evaluate`. It must pass.
 8. Product CODEOWNERS approve `mode: enforced`, and the `factory-quality`
-   ruleset requires `Factory PR Review` on `dev`, then on `main`.
+   ruleset requires `Factory PR Review` on `dev`, then on `main`. The action
+   reads `mode` from its pinned commit, so repin after merging the change.
 
 A primary or fallback provider, model, effort, rubric, or major action change
 returns that repository to advisory and starts a new canary.

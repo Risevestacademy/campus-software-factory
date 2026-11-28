@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import type { RepinCheckPort } from "./check.ts";
 import {
   factoryRepository,
   type OpenPullRequestInput,
@@ -12,8 +13,9 @@ import {
 export type GhApiRunner = (args: readonly string[]) => Promise<string>;
 
 const execFileAsync = promisify(execFile);
+const compareFileLimit = 300;
 
-export class GhApiRepinGitHub implements RepinGitHubPort {
+export class GhApiRepinGitHub implements RepinGitHubPort, RepinCheckPort {
   constructor(private readonly run: GhApiRunner = runGh) {}
 
   async getFactoryMainSha(): Promise<string> {
@@ -134,6 +136,25 @@ export class GhApiRepinGitHub implements RepinGitHubPort {
       "pull request URL",
     );
   }
+
+  // GitHub's compare lists at most 300 files; a full list may hide review-path changes.
+  async listFactoryChangedFiles(base: string, head: string): Promise<string[]> {
+    const files = requireStringArray(
+      await this.run([
+        "api",
+        `repos/${factoryRepository}/compare/${base}...${head}`,
+        "--jq",
+        "[.files[].filename]",
+      ]),
+      "factory comparison files",
+    );
+    if (files.length >= compareFileLimit) {
+      throw new Error(
+        `Factory comparison ${base}...${head} hit GitHub's ${compareFileLimit}-file limit`,
+      );
+    }
+    return files;
+  }
 }
 
 async function runGh(args: readonly string[]): Promise<string> {
@@ -149,16 +170,27 @@ async function runGh(args: readonly string[]): Promise<string> {
 }
 
 function requireObject(source: string, label: string): Record<string, unknown> {
-  let value: unknown;
-  try {
-    value = JSON.parse(source) as unknown;
-  } catch (error: unknown) {
-    throw new Error(`${label} must be valid JSON`, { cause: error });
-  }
+  const value = parseJson(source, label);
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${label} must be an object`);
   }
   return value as Record<string, unknown>;
+}
+
+function requireStringArray(source: string, label: string): string[] {
+  const value = parseJson(source, label);
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
+    throw new Error(`${label} must be an array of strings`);
+  }
+  return value;
+}
+
+function parseJson(source: string, label: string): unknown {
+  try {
+    return JSON.parse(source) as unknown;
+  } catch (error: unknown) {
+    throw new Error(`${label} must be valid JSON`, { cause: error });
+  }
 }
 
 function requireString(value: unknown, label: string): string {

@@ -47,13 +47,12 @@ export interface RepinGitHubPort {
   openPullRequest(input: OpenPullRequestInput): Promise<string>;
 }
 
-export function replaceFactoryPin(
-  workflow: string,
-  factorySha: string,
-): PinReplacement {
-  if (!fullShaPattern.test(factorySha)) {
-    throw new Error(`Factory main SHA "${factorySha}" is not a full commit SHA`);
-  }
+export interface FactoryPin {
+  sha: string;
+  shaStart: number;
+}
+
+export function findFactoryPin(workflow: string): FactoryPin {
   const matches = [...workflow.matchAll(factoryPinPattern)];
   if (matches.length !== 1) {
     throw new Error(
@@ -62,19 +61,25 @@ export function replaceFactoryPin(
   }
   const match = matches[0];
   const prefix = match?.[1];
-  const previousSha = match?.[2];
+  const sha = match?.[2];
   const matchIndex = match?.index;
-  if (
-    prefix === undefined ||
-    previousSha === undefined ||
-    matchIndex === undefined
-  ) {
+  if (prefix === undefined || sha === undefined || matchIndex === undefined) {
     throw new Error("Caller workflow Factory PR Review pin is invalid");
   }
+  return { sha, shaStart: matchIndex + prefix.length };
+}
+
+export function replaceFactoryPin(
+  workflow: string,
+  factorySha: string,
+): PinReplacement {
+  if (!fullShaPattern.test(factorySha)) {
+    throw new Error(`Factory main SHA "${factorySha}" is not a full commit SHA`);
+  }
+  const { sha: previousSha, shaStart } = findFactoryPin(workflow);
   if (previousSha === factorySha) {
     return { changed: false, previousSha, content: workflow };
   }
-  const shaStart = matchIndex + prefix.length;
   return {
     changed: true,
     previousSha,

@@ -1,9 +1,5 @@
-import { readFile } from "node:fs/promises";
-
-import { parse as parseYaml } from "yaml";
-
-import { validateRepositoryRegistry } from "../policy/schema.ts";
 import { GhApiRepinGitHub } from "./gh-api.ts";
+import { loadRepositoryRegistry } from "./registry.ts";
 import { repinRepository } from "./repin.ts";
 
 try {
@@ -11,12 +7,7 @@ try {
   if (repositoryId === undefined) {
     throw new Error("Usage: pnpm repin <repository-id>");
   }
-  const source = await readFile(
-    new URL("../../policies/repo-registry.yaml", import.meta.url),
-    "utf8",
-  );
-  const registry = validateRepositoryRegistry(parseYaml(source) as unknown);
-  const repository = registry.repositories.find(
+  const repository = (await loadRepositoryRegistry()).find(
     (entry) => entry.id === repositoryId,
   );
   if (repository === undefined) {
