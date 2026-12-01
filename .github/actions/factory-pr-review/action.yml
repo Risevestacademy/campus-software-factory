@@ -118,7 +118,7 @@ runs:
       id: claude_1
       if: steps.preflight.outputs.eligible == 'true' && steps.preflight.outputs.provider == 'claude'
       continue-on-error: true
-      uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1.0.262
+      uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
       env:
         CLAUDE_CONFIG_DIR: ${{ runner.temp }}/factory-claude-config
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
@@ -142,7 +142,7 @@ runs:
       id: codex_1
       if: steps.preflight.outputs.eligible == 'true' && steps.preflight.outputs.provider == 'codex'
       continue-on-error: true
-      uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675 # v1.13
+      uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
       with:
         openai-api-key: ${{ inputs.openai-api-key }}
         prompt: ${{ steps.preflight.outputs.prompt }}
@@ -213,7 +213,7 @@ runs:
       id: claude_2
       if: steps.route_1.outputs.run_next == 'true' && steps.route_1.outputs.next_provider == 'claude'
       continue-on-error: true
-      uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1.0.262
+      uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
       env:
         CLAUDE_CONFIG_DIR: ${{ runner.temp }}/factory-claude-config
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
@@ -237,7 +237,7 @@ runs:
       id: codex_2
       if: steps.route_1.outputs.run_next == 'true' && steps.route_1.outputs.next_provider == 'codex'
       continue-on-error: true
-      uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675 # v1.13
+      uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
       with:
         openai-api-key: ${{ inputs.openai-api-key }}
         prompt: ${{ steps.preflight.outputs.prompt }}
@@ -308,7 +308,7 @@ runs:
       id: codex_3
       if: steps.route_2.outputs.run_next == 'true' && steps.route_2.outputs.next_provider == 'codex'
       continue-on-error: true
-      uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675 # v1.13
+      uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
       with:
         openai-api-key: ${{ inputs.openai-api-key }}
         prompt: ${{ steps.preflight.outputs.prompt }}
@@ -369,7 +369,7 @@ runs:
       id: codex_4
       if: steps.route_3.outputs.run_next == 'true' && steps.route_3.outputs.next_provider == 'codex'
       continue-on-error: true
-      uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675 # v1.13
+      uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
       with:
         openai-api-key: ${{ inputs.openai-api-key }}
         prompt: ${{ steps.preflight.outputs.prompt }}
